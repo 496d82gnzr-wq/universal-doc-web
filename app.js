@@ -101,8 +101,12 @@ async function preparePrint(bytes, opts = {}) {
   const b = busy('Getting the pages ready…');
   const area = document.createElement('div'); area.id = 'printArea';
   const st = document.createElement('style');
-  st.textContent = `@page{size:${(first.width / 72).toFixed(3)}in ${(first.height / 72).toFixed(3)}in;margin:0}
-@media print{html,body{background:#fff!important;padding:0!important;margin:0!important}body>*:not(#printArea){display:none!important}#printArea{display:block!important}#printArea img{display:block;width:${(first.width / 72).toFixed(3)}in;height:${(first.height / 72).toFixed(3)}in;page-break-after:always;break-after:page}#printArea img:last-child{page-break-after:auto;break-after:auto}}
+  // Each page sits in a box that fills the printer's paper and the picture shrinks to fit inside it, so one
+  // page of the file is always one sheet or label, even when the printer's paper is a little smaller than the
+  // size picked here (for example a 4.12 × 5.90 in label roll set up in the printer for a 4 × 6 label).
+  const W = (first.width / 72).toFixed(3) + 'in', Hh = (first.height / 72).toFixed(3) + 'in';
+  st.textContent = `@page{size:${W} ${Hh};margin:0}
+@media print{html,body{background:#fff!important;padding:0!important;margin:0!important;min-height:0!important;height:auto!important;overflow:visible!important}body>*:not(#printArea){display:none!important}#printArea{display:block!important}#printArea .pp{width:100vw;max-width:${W};height:calc(100vh - 2px);max-height:calc(${Hh} - 2px);margin:0 auto;display:flex;align-items:center;justify-content:center;overflow:hidden;page-break-after:always;break-after:page;page-break-inside:avoid;break-inside:avoid}#printArea .pp:last-child{page-break-after:auto;break-after:auto}#printArea img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}}
 #printArea{display:none}`;
   try {
     for (let i = 1; i <= n; i++) {
@@ -110,7 +114,7 @@ async function preparePrint(bytes, opts = {}) {
       const c = await renderPdfPage(doc, i, Math.round(first.width / 72 * dpi));
       const img = new Image(); img.alt = ''; img.src = URL.createObjectURL(await canvasBlob(c, 'image/png'));
       await new Promise(r => { img.onload = r; img.onerror = r; });
-      area.appendChild(img);
+      const pp = document.createElement('div'); pp.className = 'pp'; pp.appendChild(img); area.appendChild(pp);
     }
   } finally { b.done(); }
   let timer = 0;
@@ -497,7 +501,7 @@ const savePP = () => { try { localStorage.setItem('ud-print', JSON.stringify({ s
 
 // Common label sizes, no brand names. Width x height in inches.
 const LABELS = [
-  ['4x6', '4 × 6 in shipping label', 4, 6], ['4x8', '4 × 8 in shipping label', 4, 8], ['a6', 'A6 shipping label (105 × 148 mm)', 105 / 25.4, 148 / 25.4],
+  ['4x6', '4 × 6 in shipping label', 4, 6], ['4.12x5.9', '4.12 × 5.90 in shipping label', 4.12, 5.9], ['4x8', '4 × 8 in shipping label', 4, 8], ['a6', 'A6 shipping label (105 × 148 mm)', 105 / 25.4, 148 / 25.4],
   ['4x3', '4 × 3 in label', 4, 3], ['3x2', '3 × 2 in label', 3, 2], ['2.25x1.25', '2.25 × 1.25 in label', 2.25, 1.25], ['2x1', '2 × 1 in label', 2, 1]
 ];
 const labelBy = k => LABELS.find(l => l[0] === k) || LABELS[0];
@@ -592,7 +596,7 @@ async function printSizeDialog(bytes, name, opts = {}) {
 <button type="button" role="radio" data-s="label"><span class="segico">${LABEL_ICO}</span><b>Label</b><small>Label printers</small></button>
 <button type="button" role="radio" data-s="custom"><span class="segico">${LABEL_ICO.replace('width="14" height="19"', 'width="16" height="14"').replace('y="2.5"', 'y="5"')}</span><b>Custom</b><small>Any size</small></button></div>
 <label class="plbl">Label size <select class="field">${LABELS.map(l => `<option value="${l[0]}">${esc(l[1])}</option>`).join('')}</select></label>
-<div class="pcustom"><label>Width (inches)<input class="field" type="number" inputmode="decimal" step="0.25" min="1" max="17" data-c="cw"></label><label>Height (inches)<input class="field" type="number" inputmode="decimal" step="0.25" min="1" max="17" data-c="ch"></label></div>
+<div class="pcustom"><label>Width (inches)<input class="field" type="number" inputmode="decimal" step="0.01" min="1" max="17" data-c="cw"></label><label>Height (inches)<input class="field" type="number" inputmode="decimal" step="0.01" min="1" max="17" data-c="ch"></label></div>
 <div class="pcropwrap"><p class="hint pchint"></p><div class="pcrop"><canvas></canvas><div class="pbox"><i data-h="tl"></i><i data-h="tr"></i><i data-h="bl"></i><i data-h="br"></i></div></div>
 <div class="pcrow"><button type="button" class="btn sm" data-a="find">Find the label</button><button type="button" class="btn sm" data-a="whole">Whole page</button><span class="pnav"><button type="button" class="btn sm" data-a="prev" aria-label="Previous page">‹</button><span class="pn"></span><button type="button" class="btn sm" data-a="next" aria-label="Next page">›</button></span></div>
 <label class="chk pall"><input type="checkbox"> Use this box on every page</label></div>`;
