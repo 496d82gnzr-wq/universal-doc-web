@@ -101,12 +101,16 @@ async function preparePrint(bytes, opts = {}) {
   const b = busy('Getting the pages ready…');
   const area = document.createElement('div'); area.id = 'printArea';
   const st = document.createElement('style');
-  // Each page sits in a box that fills the printer's paper and the picture shrinks to fit inside it, so one
-  // page of the file is always one sheet or label, even when the printer's paper is a little smaller than the
-  // size picked here (for example a 4.12 × 5.90 in label roll set up in the printer for a 4 × 6 label).
+  // One page (a label, a single sheet): the picture is pinned to the printed page itself and shrinks to fit it,
+  // and nothing else on the screen takes up room, so the printout is always exactly one sheet or label. This holds
+  // in Safari too, which goes by the printer's own paper and margins instead of the size asked for here.
+  // More than one page: each page gets a box a little smaller than the paper, so none of them spills onto the next.
   const W = (first.width / 72).toFixed(3) + 'in', Hh = (first.height / 72).toFixed(3) + 'in';
+  const base = `html,body{background:#fff!important;padding:0!important;margin:0!important;min-height:0!important;height:auto!important;overflow:visible!important}body>*:not(#printArea){display:none!important}#printArea img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}`;
+  const one = `#printArea{display:block!important;position:fixed;top:0;left:0;right:0;bottom:0;margin:0;padding:0;overflow:hidden}#printArea .pp{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;overflow:hidden}`;
+  const many = `#printArea{display:block!important}#printArea .pp{width:100%;max-width:${W};height:calc(${Hh} - 0.45in);margin:0 auto;display:flex;align-items:center;justify-content:center;overflow:hidden;page-break-after:always;break-after:page;page-break-inside:avoid;break-inside:avoid}#printArea .pp:last-child{page-break-after:auto;break-after:auto}`;
   st.textContent = `@page{size:${W} ${Hh};margin:0}
-@media print{html,body{background:#fff!important;padding:0!important;margin:0!important;min-height:0!important;height:auto!important;overflow:visible!important}body>*:not(#printArea){display:none!important}#printArea{display:block!important}#printArea .pp{width:100vw;max-width:${W};height:calc(100vh - 2px);max-height:calc(${Hh} - 2px);margin:0 auto;display:flex;align-items:center;justify-content:center;overflow:hidden;page-break-after:always;break-after:page;page-break-inside:avoid;break-inside:avoid}#printArea .pp:last-child{page-break-after:auto;break-after:auto}#printArea img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}}
+@media print{${base}${n === 1 ? one : many}}
 #printArea{display:none}`;
   try {
     for (let i = 1; i <= n; i++) {
