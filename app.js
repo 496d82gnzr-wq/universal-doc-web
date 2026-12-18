@@ -101,16 +101,13 @@ async function preparePrint(bytes, opts = {}) {
   const b = busy('Getting the pages ready…');
   const area = document.createElement('div'); area.id = 'printArea';
   const st = document.createElement('style');
-  // One page (a label, a single sheet): the picture is pinned to the printed page itself and shrinks to fit it,
-  // and nothing else on the screen takes up room, so the printout is always exactly one sheet or label. This holds
-  // in Safari too, which goes by the printer's own paper and margins instead of the size asked for here.
-  // More than one page: each page gets a box a little smaller than the paper, so none of them spills onto the next.
+  // Each page is one picture with a fixed size in inches, a little smaller than the paper, in plain page flow
+  // (no pinned or stretched boxes, which Safari prints blank or across two pages). The room left over covers the
+  // printer's own margins, so one page of the file is always one sheet or label in Safari, Chrome and the rest.
   const W = (first.width / 72).toFixed(3) + 'in', Hh = (first.height / 72).toFixed(3) + 'in';
-  const base = `html,body{background:#fff!important;padding:0!important;margin:0!important;min-height:0!important;height:auto!important;overflow:visible!important}body>*:not(#printArea){display:none!important}#printArea img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}`;
-  const one = `#printArea{display:block!important;position:fixed;top:0;left:0;right:0;bottom:0;margin:0;padding:0;overflow:hidden}#printArea .pp{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;overflow:hidden}`;
-  const many = `#printArea{display:block!important}#printArea .pp{width:100%;max-width:${W};height:calc(${Hh} - 0.45in);margin:0 auto;display:flex;align-items:center;justify-content:center;overflow:hidden;page-break-after:always;break-after:page;page-break-inside:avoid;break-inside:avoid}#printArea .pp:last-child{page-break-after:auto;break-after:auto}`;
+  const fitIn = (pw, ph) => { const k = Math.min((first.width / 72 - 0.3) / pw, (first.height / 72 - 0.6) / ph, 1); return [(pw * k).toFixed(3) + 'in', (ph * k).toFixed(3) + 'in']; };
   st.textContent = `@page{size:${W} ${Hh};margin:0}
-@media print{${base}${n === 1 ? one : many}}
+@media print{html,body{background:#fff!important;padding:0!important;margin:0!important;min-height:0!important;height:auto!important;overflow:visible!important}body>*:not(#printArea){display:none!important}#printArea{display:block!important;margin:0;padding:0}#printArea .pp{display:block;margin:0;padding:0.15in 0 0;page-break-after:always;break-after:page;page-break-inside:avoid;break-inside:avoid}#printArea .pp:last-child{page-break-after:auto;break-after:auto}#printArea img{display:block;margin:0 auto}}
 #printArea{display:none}`;
   try {
     for (let i = 1; i <= n; i++) {
@@ -118,6 +115,7 @@ async function preparePrint(bytes, opts = {}) {
       const c = await renderPdfPage(doc, i, Math.round(first.width / 72 * dpi));
       const img = new Image(); img.alt = ''; img.src = URL.createObjectURL(await canvasBlob(c, 'image/png'));
       await new Promise(r => { img.onload = r; img.onerror = r; });
+      const pg = (await doc.getPage(i)).getViewport({ scale: 1 }); const [iw, ih] = fitIn(pg.width / 72, pg.height / 72); img.style.width = iw; img.style.height = ih;
       const pp = document.createElement('div'); pp.className = 'pp'; pp.appendChild(img); area.appendChild(pp);
     }
   } finally { b.done(); }
