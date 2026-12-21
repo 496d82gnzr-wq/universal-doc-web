@@ -105,9 +105,9 @@ async function preparePrint(bytes, opts = {}) {
   // (no pinned or stretched boxes, which Safari prints blank or across two pages). The room left over covers the
   // printer's own margins, so one page of the file is always one sheet or label in Safari, Chrome and the rest.
   const W = (first.width / 72).toFixed(3) + 'in', Hh = (first.height / 72).toFixed(3) + 'in';
-  const fitIn = (pw, ph) => { const k = Math.min((first.width / 72 - 0.3) / pw, (first.height / 72 - 0.6) / ph, 1); return [(pw * k).toFixed(3) + 'in', (ph * k).toFixed(3) + 'in']; };
+  const fitIn = (pw, ph) => { const k = Math.min((first.width / 72 - 0.3) / pw, (first.height / 72 - 0.75) / ph, 1); return [(pw * k).toFixed(3) + 'in', (ph * k).toFixed(3) + 'in']; };
   st.textContent = `@page{size:${W} ${Hh};margin:0}
-@media print{html,body{background:#fff!important;padding:0!important;margin:0!important;min-height:0!important;height:auto!important;overflow:visible!important}body>*:not(#printArea){display:none!important}#printArea{display:block!important;margin:0;padding:0}#printArea .pp{display:block;margin:0;padding:0.15in 0 0;page-break-after:always;break-after:page;page-break-inside:avoid;break-inside:avoid}#printArea .pp:last-child{page-break-after:auto;break-after:auto}#printArea img{display:block;margin:0 auto}}
+@media print{html,body{background:#fff!important;padding:0!important;margin:0!important;min-height:0!important;height:auto!important;overflow:visible!important}body>*:not(#printArea){display:none!important}#printArea{display:block!important;margin:0;padding:0;line-height:0;font-size:0}#printArea .pp{display:block;margin:0;padding:0;page-break-after:always;break-after:page;page-break-inside:avoid;break-inside:avoid}#printArea .pp:last-child{page-break-after:auto;break-after:auto}#printArea img{display:block;margin:0 auto}}
 #printArea{display:none}`;
   try {
     for (let i = 1; i <= n; i++) {
@@ -702,7 +702,17 @@ async function printFlow(name, makeBlob, opts = {}) {
   }
   const acts = [{ label: 'Save PDF', value: 'save' }];
   if (canShareFiles()) acts.push({ label: 'Share to an app', value: 'share', run: () => { shareFile(file, pdf).catch(fail); } });
-  if (PLATFORM !== 'web' || job) acts.push({ label: 'Print', pri: 1, value: 'print', run: () => { if (job) job.go(); } });
+  // Safari on a Mac can split a label across two labels when it prints a web page. Opening the exact-size PDF in
+  // its own tab and printing that (Command+P) goes through the Mac's own PDF printing, which keeps one page on one label.
+  const macSafari = PLATFORM === 'web' && !isPhone() && /Macintosh/.test(navigator.userAgent || '') && /Safari/.test(navigator.userAgent || '') && !/Chrome|Chromium|CriOS|Edg|Firefox|OPR/.test(navigator.userAgent || '');
+  const openPdf = { label: pick.W ? 'Open label to print' : 'Open PDF to print', value: 'open', pri: macSafari ? 1 : 0, run: () => {
+    const u = URL.createObjectURL(pdf); const w = window.open(u, '_blank');
+    if (!w) { URL.revokeObjectURL(u); saveFile(file, pdf).catch(fail); return; }
+    setTimeout(() => URL.revokeObjectURL(u), 600000);
+  } };
+  if (PLATFORM === 'web' && !isPhone()) acts.push(openPdf);
+  if (PLATFORM === 'web' && !isPhone() && macSafari) box.insertAdjacentHTML('beforeend', `<p class="hint">On a Mac with Safari: tap <b>Open ${pick.W ? 'label' : 'PDF'} to print</b>. In the new tab press <b>Command + P</b>, pick your printer${pick.W ? ', set Paper Size to ' + (pick.W / 72).toFixed(2) + ' × ' + (pick.H / 72).toFixed(2) + ' in' : ''} and Scale to <b>100%</b>, then Print.</p>`);
+  if (PLATFORM !== 'web' || job) acts.push({ label: 'Print', pri: macSafari ? 0 : 1, value: 'print', run: () => { if (job) job.go(); } });
   else box.insertAdjacentHTML('beforeend', '<p class="hint">This browser couldn’t get the pages ready to print. Tap <b>Save PDF</b> and print the PDF instead.</p>');
   const v = await dialog({ title: 'Ready to print', node: box, acts });
   if (v !== 'print' && job) job.clean();
