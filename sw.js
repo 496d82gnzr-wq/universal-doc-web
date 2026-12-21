@@ -1,7 +1,7 @@
 /* Universal Doc offline helper (web version and Windows app only; the phone apps don't need it).
    Keeps a copy of the app on the device after the first visit, keeps each library once it has been
    used (or once "Get ready for no signal" runs), and receives files shared from other apps on Android. */
-const VERSION = '20261221175337';
+const VERSION = '20261221204724';
 const SHELL = 'ud-shell-' + VERSION;
 const LIBS = 'ud-libs';
 const SHELL_FILES = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'fonts/fonts.css',

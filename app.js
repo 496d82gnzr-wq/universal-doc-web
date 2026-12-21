@@ -107,7 +107,7 @@ async function preparePrint(bytes, opts = {}) {
   const W = (first.width / 72).toFixed(3) + 'in', Hh = (first.height / 72).toFixed(3) + 'in';
   const fitIn = (pw, ph) => { const k = Math.min((first.width / 72 - 0.3) / pw, (first.height / 72 - 0.75) / ph, 1); return [(pw * k).toFixed(3) + 'in', (ph * k).toFixed(3) + 'in']; };
   st.textContent = `@page{size:${W} ${Hh};margin:0}
-@media print{html,body{background:#fff!important;padding:0!important;margin:0!important;min-height:0!important;height:auto!important;overflow:visible!important}body>*:not(#printArea){display:none!important}#printArea{display:block!important;margin:0;padding:0;line-height:0;font-size:0}#printArea .pp{display:block;margin:0;padding:0;page-break-after:always;break-after:page;page-break-inside:avoid;break-inside:avoid}#printArea .pp:last-child{page-break-after:auto;break-after:auto}#printArea img{display:block;margin:0 auto}}
+@media print{html,body{background:#fff!important;padding:0!important;margin:0!important;min-height:0!important;height:auto!important;overflow:visible!important}body>*:not(#printArea){display:none!important}#printArea{display:block!important;margin:0;padding:0;line-height:0;font-size:0}#printArea .pp{display:block;margin:0;padding:0;page-break-after:always;break-after:page;page-break-inside:avoid;break-inside:avoid}#printArea .pp:last-child{page-break-after:auto;break-after:auto}#printArea img{display:block;margin:0 auto;max-width:100%;height:auto}}
 #printArea{display:none}`;
   try {
     for (let i = 1; i <= n; i++) {
@@ -115,7 +115,7 @@ async function preparePrint(bytes, opts = {}) {
       const c = await renderPdfPage(doc, i, Math.round(first.width / 72 * dpi));
       const img = new Image(); img.alt = ''; img.src = URL.createObjectURL(await canvasBlob(c, 'image/png'));
       await new Promise(r => { img.onload = r; img.onerror = r; });
-      const pg = (await doc.getPage(i)).getViewport({ scale: 1 }); const [iw, ih] = fitIn(pg.width / 72, pg.height / 72); img.style.width = iw; img.style.height = ih;
+      const pg = (await doc.getPage(i)).getViewport({ scale: 1 }); const [iw, ih] = fitIn(pg.width / 72, pg.height / 72); img.style.width = iw; img.style.height = 'auto';
       const pp = document.createElement('div'); pp.className = 'pp'; pp.appendChild(img); area.appendChild(pp);
     }
   } finally { b.done(); }
@@ -2050,12 +2050,41 @@ function shRender() {
   SH.truncated = rows.length > MAXR || rows.some(r => r.length > MAXC);
   const tb = $('#sheet');
   const head = '<tr><th></th>' + Array.from({ length: nc }, (_, i) => `<th>${colName(i)}</th>`).join('') + '</tr>';
-  const body = rows.slice(0, MAXR).map((r, ri) => `<tr><th>${ri + 1}</th>` + Array.from({ length: nc }, (_, ci) => `<td${SH.truncated ? '' : ' contenteditable="true"'}>${esc(r[ci] ?? '')}</td>`).join('') + '</tr>').join('');
-  tb.innerHTML = head + (body || `<tr><th>1</th>${'<td contenteditable="true"></td>'.repeat(nc)}</tr>`);
-  $('#sheetHint').textContent = SH.truncated ? `Showing the first ${MAXR} rows and ${MAXC} columns. This sheet is too big to edit here, but you can still save it in other formats.` : `${rows.length} rows. Tap a cell to change it. Changed sheets lose their formulas and colors when saved.`;
+  const body = rows.slice(0, MAXR).map((r, ri) => `<tr><th>${ri + 1}</th>` + Array.from({ length: nc }, (_, ci) => `<td>${esc(r[ci] ?? '')}</td>`).join('') + '</tr>').join('');
+  tb.innerHTML = head + (body || `<tr><th>1</th>${'<td></td>'.repeat(nc)}</tr>`);
+  $('#sheetHint').textContent = SH.truncated ? `Showing the first ${MAXR} rows and ${MAXC} columns. This sheet is too big to edit here, but you can still save it in other formats.` : `${rows.length} rows. Tap a cell to change it, then press Enter. Changed sheets lose their formulas and colors when saved.`;
 }
-$('#sheet').addEventListener('input', () => SH.dirty.add(SH.idx));
+// Editing a cell: tapping it puts a normal text box in the cell. Enter moves down, Tab moves right, Esc undoes.
+let shEd = null;
+function shEdit(td) {
+  if (SH.truncated) return toast('This sheet is too big to edit here.');
+  if (!td || td.tagName !== 'TD') return;
+  if (shEd && shEd.td === td) return;
+  shDone();
+  const old = td.textContent, inp = document.createElement('input');
+  inp.type = 'text'; inp.className = 'cellin'; inp.value = old; inp.setAttribute('aria-label', 'Cell'); inp.autocomplete = 'off';
+  inp.style.width = Math.max(td.offsetWidth - 2, 60) + 'px';
+  td.textContent = ''; td.appendChild(inp); td.classList.add('editing');
+  shEd = { td, inp, old };
+  inp.addEventListener('blur', () => shDone());
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { inp.value = old; shDone(); e.preventDefault(); return; }
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault(); const tr = td.parentElement, ci = td.cellIndex;
+      const next = e.key === 'Tab' ? (td.nextElementSibling || (tr.nextElementSibling && tr.nextElementSibling.cells[1])) : (tr.nextElementSibling && tr.nextElementSibling.cells[ci]);
+      shDone(); if (next) shEdit(next);
+    }
+  });
+  inp.focus(); try { inp.select(); } catch (e) { }
+}
+function shDone() {
+  if (!shEd) return; const { td, inp, old } = shEd; shEd = null;
+  const v = inp.value; td.classList.remove('editing'); td.textContent = v;
+  if (v !== old) SH.dirty.add(SH.idx);
+}
+$('#sheet').addEventListener('click', e => { const td = e.target.closest('td'); if (td && !e.target.closest('input')) shEdit(td); });
 function shCommit() {
+  shDone();
   if (!SH.dirty.has(SH.idx) || SH.truncated) return;
   const aoa = [...$('#sheet').rows].slice(1).map(tr => [...tr.cells].slice(1).map(td => { const v = td.textContent; return v !== '' && !isNaN(v) && /^-?\d/.test(v.trim()) && !/^0\d/.test(v.trim()) ? +v : v; }));
   while (aoa.length && aoa[aoa.length - 1].every(v => v === '')) aoa.pop();
@@ -2064,8 +2093,8 @@ function shCommit() {
 function shAddRow() {
   if (SH.truncated) return toast('This sheet is too big to edit here.');
   const tb = $('#sheet'); const nc = tb.rows[0].cells.length - 1;
-  const tr = tb.insertRow(); tr.innerHTML = `<th>${tb.rows.length - 1}</th>` + '<td contenteditable="true"></td>'.repeat(nc);
-  SH.dirty.add(SH.idx); tr.cells[1].focus();
+  shDone(); const tr = tb.insertRow(); tr.innerHTML = `<th>${tb.rows.length - 1}</th>` + '<td></td>'.repeat(nc);
+  SH.dirty.add(SH.idx); tr.scrollIntoView({ block: 'nearest' }); shEdit(tr.cells[1]);
 }
 async function shSaveX() { shCommit(); const out = window.XLSX.write(SH.wb, { type: 'array', bookType: 'xlsx' }); if (await saveFile(baseName(SH.name) + '.xlsx', new Uint8Array(out))) SH.dirty.clear(); }
 async function shSaveCsv() { shCommit(); const csv = window.XLSX.utils.sheet_to_csv(SH.wb.Sheets[SH.wb.SheetNames[SH.idx]]); const nm = SH.wb.SheetNames.length > 1 ? `${baseName(SH.name)} - ${SH.wb.SheetNames[SH.idx]}.csv` : baseName(SH.name) + '.csv'; if (await saveFile(nm, '﻿' + csv)) SH.dirty.clear(); }
@@ -2076,8 +2105,39 @@ function shTableHtml(limit = 500) {
   return '<table>' + rows.map((r, i) => '<tr>' + Array.from({ length: nc }, (_, c) => i === 0 ? `<td><b>${esc(r[c] ?? '')}</b></td>` : `<td>${esc(r[c] ?? '')}</td>`).join('') + '</tr>').join('') + '</table>';
 }
 async function shPdfBlob() {
-  const box = document.createElement('div'); box.className = 'paper'; box.style.cssText = 'position:absolute;left:-99999px;top:0;font-size:9pt'; box.innerHTML = shTableHtml(); document.body.appendChild(box);
-  try { return await htmlToPdfBlob(box, { landscape: true }); } finally { box.remove(); }
+  shCommit(); await need('pdfmake');
+  let rows = shRows().slice(0, 2000);
+  const nc = Math.max(1, ...rows.map(r => r.length));
+  rows = rows.map(r => Array.from({ length: nc }, (_, c) => String(r[c] ?? '')));
+  while (rows.length > 1 && rows[rows.length - 1].every(v => v === '')) rows.pop();
+  if (!rows.length) rows = [Array(nc).fill('')];
+  // how wide each column wants to be (in characters), long text capped so it wraps instead
+  const want = Array.from({ length: nc }, (_, c) => Math.min(40, Math.max(3, ...rows.slice(0, 300).map(r => r[c].length))));
+  const PAD = 5, CW = 0.6; // CW: average letter width as a share of the font size (bold header included)
+  // Short columns (IDs, names, dates) keep their full width so words never split; long text columns share the
+  // rest and wrap. Portrait when that fits at a readable size, otherwise landscape; the text shrinks down to 6 pt.
+  const head = Array.from({ length: nc }, (_, c) => Math.max(3, Math.min(14, ...rows[0][c].split(/\s+/).map(x => x.length))));
+  const plan = (pageW, fs, squeeze) => {
+    const avail = pageW - nc * PAD, nat = want.map(w => w * fs * CW + 2);
+    if (nat.reduce((a, b) => a + b, 0) <= avail) { const k = avail / nat.reduce((a, b) => a + b, 0); return nat.map(w => w * k); }
+    if (!squeeze) return null;
+    const short = want.map(w => w <= 14), fixed = nat.reduce((a, w, i) => a + (short[i] ? w : 0), 0);
+    const longW = want.reduce((a, w, i) => a + (short[i] ? 0 : w), 0), rest = avail - fixed;
+    if (!longW) return null;
+    const out = want.map((w, i) => short[i] ? nat[i] : rest * w / longW);
+    // every long column must still fit its longest header word and about 10 letters, or it's too squeezed
+    return out.every((w, i) => short[i] || w >= Math.max(head[i], 10) * fs * CW + 2) ? out : null;
+  };
+  let land = false, fs = 9, widths = plan(540, 9, false);
+  if (!widths) { land = true; for (fs = 9; fs >= 6 && !(widths = plan(720, fs, true)); fs -= 0.5); }
+  if (!widths) { fs = 6; const avail = 720 - nc * PAD, sum = want.reduce((a, b) => a + b, 0); widths = want.map(w => avail * w / sum); }
+  const body = rows.map((r, i) => r.map(v => ({ text: v, bold: i === 0 })));
+  const dd = {
+    pageSize: 'LETTER', pageOrientation: land ? 'landscape' : 'portrait', pageMargins: [36, 36, 36, 36],
+    defaultStyle: { fontSize: fs, lineHeight: 1.1 },
+    content: [{ table: { headerRows: rows.length > 1 ? 1 : 0, dontBreakRows: true, widths, body }, layout: { hLineWidth: () => 0.5, vLineWidth: () => 0.5, hLineColor: () => '#999', vLineColor: () => '#999', paddingLeft: () => 2, paddingRight: () => 2, paddingTop: () => 1.5, paddingBottom: () => 1.5 } }]
+  };
+  return new Promise((res, rej) => { try { window.pdfMake.createPdf(dd).getBlob(res); } catch (e) { rej(e); } });
 }
 async function shSavePdf() {
   const b = busy('Making PDF…'); let blob;
